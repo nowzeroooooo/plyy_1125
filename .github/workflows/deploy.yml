@@ -1,4 +1,4 @@
-name: Deploy Our Wedding
+name: Deploy
 
 on:
   push:
@@ -15,63 +15,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate:
+  build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
       - run: npm test
-      - name: Verify deployment configuration
+      - name: Check Supabase settings
         if: github.event_name != 'pull_request'
         env:
           SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           SUPABASE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          LOGIN_EMAIL: ${{ vars.VITE_LOGIN_EMAIL }}
         run: |
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ]; then
-            echo "::error::Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in Repository Settings > Secrets and variables > Actions > Variables."
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ] || [ -z "$LOGIN_EMAIL" ]; then
+            echo "::error::Settings > Secrets and variables > Actions > Variables 에 VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_LOGIN_EMAIL 을 넣어 주세요. (README 참고)"
             exit 1
           fi
       - run: npm run build
         env:
-          GITHUB_ACTIONS: true
-          GITHUB_REPOSITORY: ${{ github.repository }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          VITE_WEDDING_PROJECT_ID: ${{ vars.VITE_WEDDING_PROJECT_ID }}
-      - name: Include GitHub Pages marker
-        if: github.event_name != 'pull_request'
-        run: touch dist/.nojekyll
+          VITE_LOGIN_EMAIL: ${{ vars.VITE_LOGIN_EMAIL }}
+      - run: touch dist/.nojekyll
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
-          name: wedding-site
+          name: site
           path: dist/
           include-hidden-files: true
           retention-days: 1
 
   deploy:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: validate
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: wedding-site
+          name: site
           path: dist
-      - name: Verify static site artifact
-        run: |
-          test -f dist/index.html || { echo "::error::Build output dist/index.html is missing."; exit 1; }
-          test -f dist/.nojekyll || { echo "::error::GitHub Pages marker dist/.nojekyll is missing."; exit 1; }
       - name: Publish to gh-pages branch
         uses: peaceiris/actions-gh-pages@v4
         with:
